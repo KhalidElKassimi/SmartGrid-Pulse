@@ -1,0 +1,28 @@
+version: 1
+business_key: [country_code, timestamp_utc]
+window_start: '2015-01-01T00:00:00Z'
+window_end: '2018-01-01T00:00:00Z'
+columns:
+  - {name: timestamp_utc, type: TIMESTAMP, required: true}
+  - {name: country_code, type: STRING, required: true, allowed: [ES]}
+  - {name: generation_mw, type: NUMERIC, min: 0}
+  - {name: pumping_consumption_mw, type: NUMERIC, min: 0}
+  - {name: total_load_mw, type: NUMERIC, min: 0}
+  - {name: electricity_price_eur_mwh, type: NUMERIC}
+  - {name: total_load_forecast_mw, type: NUMERIC, min: 0}
+  - {name: electricity_price_day_ahead_eur_mwh, type: NUMERIC}
+  - {name: temperature_5_city_mean_c, type: NUMERIC, min: -90, max: 60}
+  - {name: temperature_min_5_city_mean_c, type: NUMERIC, min: -90, max: 60}
+  - {name: temperature_max_5_city_mean_c, type: NUMERIC, min: -90, max: 60}
+  - {name: pressure_5_city_mean_hpa, type: NUMERIC, min: 870, max: 1089.1}
+  - {name: humidity_5_city_mean_pct, type: NUMERIC, min: 0, max: 100}
+  - {name: wind_speed_5_city_mean_m_s, type: NUMERIC, min: 0, max: 113.2}
+  - {name: rain_1h_5_city_mean_mm, type: NUMERIC, min: 0}
+  - {name: rain_3h_5_city_mean_mm, type: NUMERIC, min: 0}
+  - {name: snow_3h_5_city_mean_mm, type: NUMERIC, min: 0}
+  - {name: cloud_cover_5_city_mean_pct, type: NUMERIC, min: 0, max: 100}
+  - {name: wind_direction_5_city_mean_deg, type: NUMERIC, min: 0, max: 360, strict_max: true}
+  - {name: weather_id_mode, type: INTEGER}
+  - {name: weather_main_mode, type: STRING}
+  - {name: weather_description_mode, type: STRING}
+  - {name: weather_icon_mode, type: STRING}

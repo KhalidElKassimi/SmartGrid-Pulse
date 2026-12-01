@@ -1,0 +1,16 @@
+FROM python:3.11-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps ca-certificates libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1099 spark \
+    && useradd -m -u 1099 -g 1099 spark \
+    && pip install --no-cache-dir pyspark==4.0.4 numpy==1.26.4 scipy==1.15.3 lightgbm==4.6.0 \
+       google-cloud-bigquery==3.40.1 google-cloud-storage==2.19.0
+
+ENV PYSPARK_PYTHON=/usr/local/bin/python3 SPARK_LOCAL_IP=127.0.0.1 PYTHONUNBUFFERED=1 \
+    PYSPARK_SUBMIT_ARGS="--driver-memory 1536m pyspark-shell" OPENBLAS_NUM_THREADS=1
+
+WORKDIR /app
+COPY train_price.py price_predictor.py training_rows.sql ./
+USER spark
+ENTRYPOINT ["python", "/app/train_price.py"]

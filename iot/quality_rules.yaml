@@ -1,0 +1,6 @@
+version: 1
+source: SIMULATED_IOT
+schema_version: '3.0'
+window_start: '2018-01-01T00:00:00Z'
+window_end: '2019-01-01T00:00:00Z'
+required_for_prediction: electricity_price_day_ahead_eur_mwh

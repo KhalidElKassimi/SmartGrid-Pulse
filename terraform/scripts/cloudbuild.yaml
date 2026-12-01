@@ -1,0 +1,10 @@
+steps:
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: [storage, cp, '${_SOURCE}/*', /workspace/]
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -t, '${_IMAGE}', /workspace]
+images: ['${_IMAGE}']
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: '1200s'
