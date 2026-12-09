@@ -13,6 +13,10 @@ Les noms `batch-B` et `evt-exemple-0800`, les heures et les valeurs des exemples
 
 Le guide décrit le fonctionnement prévu par le code. Lors de la dernière vérification, l’environnement Composer configuré n’existait plus : les horaires indiqués pour ses DAG ne prouvent donc pas que les lancements automatiques fonctionnent actuellement.
 
+**Nouveau dans le projet ?** Commence par le [parcours visuel de bout en bout](./parcours-visuel.md) : schémas du batch, de l'IoT, du ML et de Gold, avec des exemples de SCD 1, SCD 2 et fonctions de fenêtre.
+
+Pour les conditions de chaque parcours et les lignes écrites dans le suivi, ouvre les [graphes complets des décisions et du monitoring](./parcours-visuel.md).
+
 ## Le trajet d’une donnée
 
 | Étape | En mots simples |
