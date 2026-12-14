@@ -15,7 +15,7 @@ Une ligne représente une heure en UTC pour un pays. Elle peut contenir, par exe
 
 Ce schéma présente les services Google Cloud et les outils utilisés par chaque partie du projet.
 
-![Architecture GCP de SmartGrid Pulse : batch, flux IoT, Silver, modèle, Gold et gouvernance](./docs/SmartGrid-Pulse-schema-GCP-cadres.png)
+![Architecture GCP de SmartGrid Pulse avec les flux batch et IoT, le modèle Spark ML GBTRegressor et les couches Silver et Gold](./docs/SmartGrid-Pulse-GCP-cadres-GBTRegressor.png)
 
 | Service ou outil | Définition | Utilisation dans le projet |
 | --- | --- | --- |
