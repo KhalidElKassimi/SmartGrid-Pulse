@@ -29,13 +29,11 @@ Si `prediction.json` existe déjà, le service le réutilise : il n’a pas beso
 
 **Pourquoi ne pas prendre simplement le dernier modèle entraîné ?** Un modèle peut avoir été entraîné mais refusé après comparaison. Le fichier actif pointe vers celui qui a été approuvé.
 
-## Exemple pour 08 h avec le modèle LightGBM décrit dans le projet
+## Exemple pour 08 h avec le candidat Spark ML
 
-La ligne reçue décrit **08 h**. Son prix annoncé la veille est `50 €/MWh`. Pour illustrer le calcul du modèle LightGBM, prenons ces valeurs fictives :
+La ligne reçue décrit **08 h**. Son prix annoncé la veille est `50 €/MWh`. Pour illustrer le calcul du candidat Spark ML, prenons une correction fictive de `+4` :
 
-1. Le modèle calcule un premier prix : `50 + 4 = 54`.
-2. Son deuxième calcul donne `56`.
-3. La moyenne donne **55 €/MWh**, pour cette même heure de 08 h.
+Le prix prédit est `50 + 4 = 54 €/MWh`, pour cette même heure de 08 h.
 
 Le service utilise la version indiquée dans `current.json`. Si une autre version compatible est active, son mode de calcul peut être différent.
 
@@ -62,4 +60,4 @@ Dans `ops_smartgrid.pipeline_runs`, cherche `pipeline_name = iot_process`, `step
 - Le prix lui-même est dans le JSON, pas dans la ligne de suivi.
 - Si le calcul échoue, le service tente `process_event / FAILED` avec `error_message`.
 
-[Voir le service](../../../../iot/service.py) · [Comprendre les deux calculs](../smartgrid-train-price/03-entrainer-et-evaluer-les-composants.md) · [Étape suivante](./05-fusionner-la-mesure-dans-silver.md)
+[Voir le service](../../../../iot/service.py) · [Comprendre le calcul](../smartgrid-train-price/03-entrainer-et-evaluer-les-composants.md) · [Étape suivante](./05-fusionner-la-mesure-dans-silver.md)

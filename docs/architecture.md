@@ -12,7 +12,7 @@ SmartGrid Pulse combine un **batch historique planifié** pour les données de 2
 
 - **Batch** → Cloud Storage Raw Bronze → Cloud Composer `load_history` → Cloud Run Job avec PySpark et Great Expectations → BigQuery Silver.
 - **IoT** → Cloud Run Job de simulation → Pub/Sub → service Cloud Run → nettoyage, qualité et prédiction → BigQuery Silver.
-- **ML** → BigQuery Silver → Cloud Composer `train_model` → Cloud Run Job avec Spark et LightGBM → fichiers GCS et Model Registry → modèle approuvé utilisé par le service Cloud Run IoT.
+- **ML** → BigQuery Silver → Cloud Composer `train_model` → Cloud Run Job avec Spark ML → fichiers GCS et Model Registry → modèle approuvé utilisé par le service Cloud Run IoT.
 - **Publication** → BigQuery Silver → Cloud Composer `publish_gold` → BigQuery Gold → Looker Studio. Le chargement Gold démarre après confirmation de la sauvegarde Silver dans Cloud Storage.
 
 ## 1. Charger le batch historique dans Silver
@@ -57,11 +57,11 @@ Par exemple, une humidité hors de l’intervalle 0–100 produit un rejet avec 
 
 ## 4. Entraîner et mettre à jour le modèle
 
-**Le DAG `train_model` entraîne le modèle à partir de BigQuery Silver.** Composer confirme le dernier chargement batch sauvegardé et lance le Cloud Run Job `smartgrid-train-price`. Le job lit directement `silver_smartgrid.energy_weather_clean` avec une requête BigQuery qui sélectionne les versions `BATCH` valides à ce point de reprise. Dans le conteneur, Spark prépare les variables, LightGBM entraîne deux modèles sur **2015–2016** et Spark calcule les métriques sur **2017**. Pour une ligne de l’heure H, les entrées sont les champs disponibles à H et la cible est `electricity_price_eur_mwh` de la même heure.
+**Le DAG `train_model` entraîne le modèle à partir de BigQuery Silver.** Composer confirme le dernier chargement batch sauvegardé et lance le Cloud Run Job `smartgrid-train-price`. Le job lit directement `silver_smartgrid.energy_weather_clean` avec une requête BigQuery qui sélectionne les versions `BATCH` valides à ce point de reprise. Spark prépare les variables et entraîne un GBTRegressor sur **2015–2016**, puis calcule les métriques sur **2017**. Pour une ligne de l’heure H, les entrées sont les champs disponibles à H et la cible est `electricity_price_eur_mwh` de la même heure.
 
 1. Le Cloud Run Job sauvegarde d’abord les variables dans `ml_features/` et le modèle dans `ml_training/`. Il publie ensuite le rapport des scores. Les sorties sont datées dans Cloud Storage.
 2. Le DAG enregistre le candidat dans **Model Registry**, dans **Gemini Enterprise Agent Platform**. Google appelait ce registre **Vertex AI Model Registry**. Après validation, le manifeste `ml_release/current.json` indique la version approuvée et l’emplacement du modèle dans Cloud Storage. Le service Cloud Run lit le fichier `price_model.json` dans GCS et calcule le prix pour l’heure H. [Noms des services dans la console Google Cloud](https://docs.cloud.google.com/gemini-enterprise-agent-platform/vertex-ai-name-changes)
-3. Ensuite, `train_model` vérifie chaque mois si les données confirmées de Silver ou les scripts ont changé. Une estimation LightGBM corrige le prix annoncé pour H et l’autre prédit directement le prix de H. Le candidat prend leur moyenne. Le rapport compare les scores globaux et mensuels au prix annoncé la veille et au modèle actif sur les mêmes heures. Une MAE plus faible et une RMSE au plus égale aux références permettent l’approbation.
+3. Ensuite, `train_model` vérifie chaque mois si les données confirmées de Silver ou les scripts ont changé. Le modèle Spark ML estime une correction au prix annoncé pour H. Le rapport compare les scores globaux et mensuels au prix annoncé la veille et au modèle actif sur les mêmes heures. Une MAE plus faible et une RMSE au plus égale aux références permettent l’approbation.
 
 Le DAG écrit dans `ops_smartgrid.pipeline_runs` les tables sources, la période, les volumes, les scores, les versions et la décision de mise en service. [Fiche de l’étape 4](./etapes/4-entrainer-et-versionner-le-modele-de-prix.md)
 

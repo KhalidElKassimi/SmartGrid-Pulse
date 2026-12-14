@@ -28,7 +28,7 @@ Ce schéma présente les services Google Cloud et les outils utilisés par chaqu
 | **SQL** | Langage utilisé pour lire ou modifier des données dans les tables. | BigQuery exécute les requêtes de préparation, de fusion dans Silver et de publication dans Gold. |
 | **PySpark / Spark** | Outils de traitement de données permettant de lire et transformer des ensembles de lignes. | Le job batch utilise PySpark pour nettoyer le CSV ; le job ML utilise Spark pour préparer les données et calculer des métriques. |
 | **Great Expectations** | Outil qui vérifie que les données respectent des règles de qualité. | Contrôle notamment les champs obligatoires et les limites des valeurs dans les parcours batch et IoT. |
-| **LightGBM** | Bibliothèque de machine learning qui entraîne des modèles à partir d’arbres de décision. | Entraîne les deux composants utilisés pour estimer le prix de l’électricité. |
+| **Spark ML** | Bibliothèque de machine learning de Spark. | Entraîne un modèle à arbres pour estimer la correction au prix annoncé. |
 | **Vertex AI Model Registry** | Registre Google Cloud qui conserve les références et les versions des modèles. | Enregistre chaque candidat entraîné. Le service IoT lit ensuite le fichier du modèle approuvé dans Cloud Storage. |
 | **Looker Studio** | Outil de création de rapports et de graphiques. | Peut lire la vue BigQuery Gold pour visualiser les données d’énergie, de météo et de prix. Le rapport est à configurer séparément. |
 | **Dataplex / Knowledge Catalog** | Service de catalogue et de gouvernance des données. | Documente les tables et leur provenance ; la partie Dataplex du projet est facultative. |
@@ -42,27 +42,37 @@ Ce schéma met l’accent sur le trajet des données : des fichiers d’entrée 
 
 ```mermaid
 flowchart LR
-    CSV["CSV historique<br/>2015–2017"] --> B["Cloud Storage<br/>Bronze"]
-    B --> C["Composer<br/>load_history"]
-    C --> BC["Cloud Run Job<br/>nettoyage et qualité"]
-    BC --> ST["BigQuery<br/>Staging"]
-    ST --> S["BigQuery<br/>Silver"]
+    subgraph BATCH["Batch : historique 2015 à 2017"]
+        direction LR
+        CSV["Fichier CSV historique<br/>déposé par Terraform"] --> B["Cloud Storage<br/>zone Bronze"]
+        B -->|"nouvelle génération détectée"| C["Composer<br/>DAG load_history<br/>copie le fichier, appelle les API"]
+        C -->|"lance le job, attend manifest.json"| BC["Job Cloud Run<br/>smartgrid-batch-clean-history<br/>lancé par Composer, nettoie le CSV"]
+        BC -->|"fichiers acceptés"| ST["BigQuery Staging<br/>chargé par Composer (job de chargement)"]
+        ST -->|"MERGE SCD 2"| S["BigQuery Silver<br/>fusionné par Composer (requête MERGE)"]
+    end
 
-    S --> T["Composer + Cloud Run<br/>entraînement LightGBM"]
-    T --> M["Cloud Storage<br/>modèle approuvé"]
+    subgraph ML["Machine learning : modèle de prix"]
+        direction LR
+        T["Composer lance le job Cloud Run<br/>smartgrid-train-price<br/>qui lit Silver et entraîne Spark ML"] --> M["Cloud Storage<br/>modèle approuvé<br/>current.json"]
+    end
 
-    I["NDJSON 2018"] --> SIM["Cloud Run Job<br/>simulateur IoT"]
-    SIM --> P["Pub/Sub"]
-    P --> PROC["Cloud Run<br/>service IoT"]
-    M --> PROC
-    PROC --> S
+    subgraph IOT["Flux IoT : 2018, une ligne à la fois"]
+        direction LR
+        I["Fichier NDJSON 2018"] --> SIM["Job Cloud Run<br/>smartgrid-iot-simulator<br/>publie chaque ligne"]
+        SIM --> P["Pub/Sub<br/>grid-telemetry-topic"]
+        P --> PROC["Service Cloud Run<br/>smartgrid-iot-processor<br/>traite chaque message"]
+    end
 
-    S --> SAVE["Sauvegardes Silver<br/>Cloud Storage"]
-    SAVE --> CHECK["Confirmations<br/>BigQuery Ops"]
-    CHECK --> G["Composer + BigQuery<br/>publication Gold"]
+    S -->|"lignes Silver lues au snapshot"| T
+    M -->|"lu par le processeur"| PROC
+    PROC -->|"requête MERGE dans Silver"| S
+
+    S -->|"EXPORT DATA en Parquet"| SAVE["Cloud Storage<br/>sauvegardes Silver"]
+    SAVE -->|"manifest de sauvegarde"| CHECK["BigQuery Ops<br/>confirmations de sauvegarde"]
+    CHECK -->|"reçus publish_backup absents"| G["Composer<br/>DAG publish_gold<br/>lance la requête de publication"]
     S --> G
-    G --> GOLD["BigQuery Gold<br/>faits, dimensions et vue"]
-    GOLD --> L["Looker Studio"]
+    G -->|"MERGE dans faits et dimensions"| GOLD["BigQuery Gold<br/>faits, dimensions, vue"]
+    GOLD --> L["Looker Studio<br/>lit la vue Gold"]
 ```
 
 Le schéma décrit le fonctionnement prévu par le code. Terraform crée les ressources ; les traitements doivent ensuite être exécutés. Le rapport Looker Studio est à configurer séparément.
@@ -79,7 +89,7 @@ Le schéma décrit le fonctionnement prévu par le code. Terraform crée les res
 
 Le DAG `train_model` choisit un état de Silver issu d’un lot batch sauvegardé, puis lance le job Cloud Run `smartgrid-train-price`. Le job lit les lignes historiques dans BigQuery Silver : il apprend sur 2015–2016 et évalue ses résultats sur 2017.
 
-Le candidat combine deux modèles **LightGBM** : le premier estime une correction au prix annoncé la veille ; le second estime directement le prix. Le prix final est leur moyenne. Le candidat est comparé aux références avec les métriques **MAE** et **RMSE**. S’il est approuvé, Composer met à jour `ml_release/current.json` dans le bucket ML. Ce fichier indique au service IoT quelle version utiliser.
+Le candidat utilise un **GBTRegressor Spark ML** pour estimer une correction au prix annoncé la veille. Le candidat est comparé aux références avec les métriques **MAE** et **RMSE**. S’il est approuvé, Composer met à jour `ml_release/current.json` dans le bucket ML. Ce fichier indique au service IoT quelle version utiliser. Le modèle LightGBM précédemment approuvé reste actif jusqu'à l'approbation d'un nouveau candidat.
 
 Le modèle estime le prix de **la même heure** que la ligne reçue : les données de 08 h servent à estimer le prix de 08 h.
 

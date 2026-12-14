@@ -117,15 +117,22 @@ def lightgbm_tree_value(node, values):
 
 def predict_price(payload, model):
     version = model["schema_version"]
-    expected = LIGHTGBM_FEATURES if version == 4 else FEATURES
-    if version not in (1, 2, 3, 4) or model["features"] != list(expected):
+    expected = LIGHTGBM_FEATURES if version in (4, 5) else FEATURES
+    if version not in (1, 2, 3, 4, 5) or model["features"] != list(expected):
         raise ValueError("Contrat du modèle incompatible")
-    if version == 4:
+    if version in (4, 5):
         values = lightgbm_features(payload["timestamp_utc"], [payload.get(name) for name in LIGHTGBM_INPUT_COLUMNS])
     else:
         values = feature_values(payload["timestamp_utc"], [payload.get(name) for name in INPUT_COLUMNS])
     if values[0] is None:
         raise ValueError(f"{BASELINE} doit contenir un nombre")
+    if version == 5:
+        filled = [median if value is None else value for value, median in zip(values, model["medians"], strict=True)]
+        correction = math.fsum(
+            weight * tree_value(tree, filled)
+            for weight, tree in zip(model["tree_weights"], model["trees"], strict=True)
+        )
+        return values[0] + correction
     if version == 4:
         residual, direct = model["components"]
         correction = math.fsum(lightgbm_tree_value(tree, values) for tree in residual["trees"])

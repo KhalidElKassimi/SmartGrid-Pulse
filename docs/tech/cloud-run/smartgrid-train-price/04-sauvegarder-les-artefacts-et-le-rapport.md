@@ -7,7 +7,7 @@ Après l’entraînement, le job écrit dans Cloud Storage :
 | Fichier ou dossier | À quoi sert-il ? |
 | --- | --- |
 | `ml_features` | Les variables préparées à partir des mesures. |
-| `lightgbm_model/residual.txt` et `direct.txt` | Les deux modèles au format LightGBM. |
+| `spark_model/` | Le modèle GBTRegressor au format Spark ML. |
 | `predictor/price_model.json` | Le modèle que le service IoT pourra utiliser pour calculer un prix. |
 | `report.json` | Le bilan : données utilisées, scores, décision proposée et adresses des fichiers. |
 
@@ -21,7 +21,7 @@ gs://smartgrid-pulse-v2-aya-ml/ml_training/date=<DATE>/run=<TRIAL_ID>/report.jso
 
 `<DATE>` et `<TRIAL_ID>` dépendent de l’essai. `gs://` indique une adresse Cloud Storage et `smartgrid-pulse-v2-aya-ml` est le bucket, c’est-à-dire l’espace où sont gardés ces fichiers. Dans la table de suivi, `gcs_uri` donne l’adresse du rapport réellement utilisé.
 
-Dans le dossier de l’essai, les fichiers de modèle sont rangés sous `attempt=<EXECUTION>/lightgbm_model/` et `attempt=<EXECUTION>/predictor/price_model.json`. Les variables sont dans `ml_features/date=<DATE>/attempt=<EXECUTION>/`. Le rapport, lui, reste à la racine `run=<TRIAL_ID>/report.json` et contient les adresses exactes dans `lightgbm_model_uri`, `predictor_uri` et `features_uri`.
+Dans le dossier de l’essai, les fichiers de modèle sont rangés sous `attempt=<EXECUTION>/spark_model/` et `attempt=<EXECUTION>/predictor/price_model.json`. Les variables sont dans `ml_features/date=<DATE>/attempt=<EXECUTION>/`. Le rapport, lui, reste à la racine `run=<TRIAL_ID>/report.json` et contient les adresses exactes dans `spark_model_uri`, `predictor_uri` et `features_uri`.
 
 L’ordre est important : le job envoie d’abord les variables et les fichiers du modèle, puis écrit le rapport. Composer lit ensuite le rapport pour connaître ces emplacements et enregistrer le candidat.
 

@@ -8,19 +8,11 @@ Les lignes viennent de la table BigQuery Silver, après sélection des versions 
 
 **Pourquoi séparer les années ?** Le test doit utiliser des heures que le modèle n’a pas vues pendant son apprentissage. Le job exige au moins 1 000 lignes dans chaque groupe.
 
-## 2. Combiner deux calculs
+## 2. Estimer une correction
 
-Le job entraîne deux modèles avec LightGBM, un outil d’apprentissage :
+Le job entraîne un **GBTRegressor Spark ML**, composé d'arbres de décision. Il apprend le résidu entre le prix réel et le prix annoncé la veille.
 
-1. Le premier estime la correction à apporter au prix annoncé la veille.
-2. Le second estime directement le prix.
-3. Le résultat final est la moyenne des deux prix obtenus.
-
-Exemple : le prix annoncé est `50 €/MWh`. Le premier modèle propose une correction de `+4`, donc un prix de `54`. Le second propose `56`. La moyenne donne **55 €/MWh**.
-
-LightGBM construit des modèles à partir de nombreux **arbres de décision** : chaque arbre utilise les informations de la ligne pour participer à une estimation. Le premier modèle apprend un **résidu**, c’est-à-dire l’écart entre le prix réel et le prix annoncé ; le second apprend directement le prix réel.
-
-Les exemples récents ont plus de poids pendant l’apprentissage. **Pourquoi ?** Le job leur donne plus d’importance pour construire les modèles.
+Exemple : le prix annoncé est `50 €/MWh` et la correction estimée est `+4` : le prix prédit est **54 €/MWh**. Les variables manquantes sont remplacées par leur médiane calculée sur les seules données d'apprentissage.
 
 ## 3. Mesurer les erreurs
 
@@ -47,9 +39,9 @@ Le candidat doit avoir un MAE **strictement inférieur** et un RMSE **inférieur
 
 Ici, le candidat passe les deux comparaisons. Avec un RMSE de `10`, il échouerait face au modèle actif, même avec un meilleur MAE.
 
-Le job vérifie aussi que le fichier destiné à l’IoT reproduit les résultats LightGBM à une précision de `0,000001`. **Pourquoi ?** L’IoT doit utiliser le modèle calculé, sans changement de résultat important.
+Le job vérifie aussi que le fichier destiné à l’IoT reproduit les résultats Spark ML à une précision de `0,000001`. **Pourquoi ?** L’IoT doit utiliser le modèle calculé, sans changement de résultat important.
 
-Pour cette vérification, le job compare le résultat de LightGBM avec celui obtenu à partir du modèle exporté en JSON et du code [`ml/price_predictor.py`](../../../../ml/price_predictor.py). Si la différence maximale dépasse le seuil, il arrête le job au lieu de publier un rapport de réussite.
+Pour cette vérification, le job compare le résultat Spark ML avec celui obtenu à partir du modèle exporté en JSON et du code [`ml/price_predictor.py`](../../../../ml/price_predictor.py). Si la différence maximale dépasse le seuil, il arrête le job au lieu de publier un rapport de réussite.
 
 ## Que regarder dans la table de suivi ?
 

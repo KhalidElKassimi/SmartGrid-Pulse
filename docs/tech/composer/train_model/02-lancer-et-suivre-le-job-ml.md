@@ -32,17 +32,9 @@ Le modèle utilise ces informations pour estimer le prix de **08 h**, pas celui 
 
 ## Quel modèle entraîne-t-on ?
 
-Le job utilise **LightGBM**, un outil qui construit des modèles à partir de nombreux arbres de décision. Un arbre prend des décisions à partir des données : par exemple, il peut utiliser la température ou la consommation pour choisir comment estimer le prix.
+Le job utilise un **GBTRegressor Spark ML**, un modèle à arbres qui estime la correction à apporter au prix annoncé la veille.
 
-Le résultat final combine **deux modèles LightGBM** :
-
-1. Le premier estime la correction à apporter au prix annoncé la veille.
-2. Le second estime directement le prix de l’heure.
-3. Le programme fait la moyenne des deux prix obtenus.
-
-Exemple **inventé** : le prix annoncé est de `50 €/MWh`. Le premier modèle propose une correction de `+4`, donc un prix de `54`. Le second estime `56`. Le prix final est la moyenne : **55 €/MWh**.
-
-**Pourquoi deux modèles ?** Le premier part du prix annoncé ; le second cherche directement le prix. Le projet combine leurs résultats pour former une seule estimation.
+Exemple **inventé** : si le prix annoncé est `50 €/MWh` et la correction `+4`, le prix estimé est **54 €/MWh**.
 
 ## Sur quelles données apprend-il ?
 
@@ -65,7 +57,7 @@ Composer lui donne notamment :
 
 ## Quels résultats a-t-on obtenus ?
 
-Le rapport du **30 novembre 2026** contient les résultats d’un entraînement réel : **17 544 lignes** pour apprendre sur 2015–2016 et **8 760 lignes** pour tester sur 2017.
+Le rapport historique du **30 novembre 2026**, concernant l'ancien modèle LightGBM et non le nouveau candidat Spark ML, contient les résultats d’un entraînement réel : **17 544 lignes** pour apprendre sur 2015–2016 et **8 760 lignes** pour tester sur 2017.
 
 Pour chaque heure de 2017, le job compare le prix estimé au prix réel. Il résume les erreurs avec deux mesures :
 

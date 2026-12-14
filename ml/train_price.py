@@ -1,4 +1,4 @@
-"""Entraîne LightGBM et calcule les métriques de validation avec Spark."""
+"""Entraîne un modèle Spark ML et calcule les métriques de validation."""
 
 import argparse
 import json
@@ -11,14 +11,14 @@ from string import Template
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
-import lightgbm as lgb
-import numpy as np
 from google.api_core.exceptions import PreconditionFailed
 from google.cloud import bigquery, storage
+from pyspark.ml.feature import VectorAssembler
+from pyspark.ml.regression import GBTRegressor
 from pyspark.sql import SparkSession, functions as F
 from pyspark.sql.types import DoubleType, StringType, StructField, StructType, TimestampType
 
-from price_predictor import (BASELINE, FEATURES, LIGHTGBM_FEATURES, LIGHTGBM_INPUT_COLUMNS, TARGET,
+from price_predictor import (BASELINE, LIGHTGBM_FEATURES, LIGHTGBM_INPUT_COLUMNS, TARGET,
                              lightgbm_features, predict_price)
 
 
@@ -27,16 +27,7 @@ VALIDATION_START = "2017-01-01"
 VALIDATION_END = "2018-01-01"
 MINIMUM_ROWS = 1000
 MODEL_FILE = "price_model.json"
-BOOSTING_PARAMETERS = {
-    "objective": "regression_l1", "learning_rate": 0.055, "min_data_in_leaf": 40,
-    "max_bin": 127, "lambda_l2": 2, "num_threads": 2, "verbosity": -1,
-    "seed": 17, "feature_fraction": 0.9, "deterministic": True, "force_col_wise": True,
-    "zero_as_missing": False,
-}
-COMPONENTS = {
-    "residual": {"feature_count": len(FEATURES), "half_life_days": 180, "num_leaves": 15, "rounds": 180},
-    "direct": {"feature_count": len(LIGHTGBM_FEATURES), "half_life_days": 365, "num_leaves": 7, "rounds": 120},
-}
+BOOSTING_PARAMETERS = {"maxIter": 100, "maxDepth": 5, "maxBins": 32, "stepSize": 0.05, "seed": 17}
 
 
 def blob(client, uri):
@@ -76,15 +67,13 @@ def observed_features(epoch, *values):
 
 
 def export_node(node):
-    if "leaf_value" in node:
-        return node["leaf_value"]
-    if node["decision_type"] != "<=" or node["missing_type"] not in ("None", "NaN"):
-        raise ValueError("Type de nœud LightGBM incompatible avec le format d’inférence")
-    threshold = node["threshold"]
-    # Une valeur absente suit la branche apprise pour NaN ou est traitée comme zéro.
-    missing_left = node["default_left"] if node["missing_type"] == "NaN" else 0 <= threshold
-    return [node["split_feature"], threshold, missing_left,
-            export_node(node["left_child"]), export_node(node["right_child"])]
+    kind = node.getClass().getSimpleName()
+    if kind == "LeafNode":
+        return node.prediction()
+    if kind != "InternalNode" or node.split().getClass().getSimpleName() != "ContinuousSplit":
+        raise ValueError("Type de nœud Spark ML incompatible avec le format d’inférence")
+    split = node.split()
+    return [split.featureIndex(), split.threshold(), export_node(node.leftChild()), export_node(node.rightChild())]
 
 
 def score_predictions(frame, predictions):
@@ -113,30 +102,24 @@ def should_promote(metrics):
                for name, reference in metrics.items() if name != "candidate")
 
 
-def fit_lightgbm(rows, feature_columns, validation_features, validation_reference, output_dir):
-    features = np.asarray([[row[name] for name in feature_columns] for row in rows], dtype=float)
-    actual = np.asarray([row[TARGET] for row in rows], dtype=float)
-    reference = np.asarray([row[BASELINE] for row in rows], dtype=float)
-    days = np.asarray([row.epoch for row in rows], dtype=float) / 86400
-    ages = days.max() - days
-
-    model_dir = output_dir / "lightgbm_model"
-    model_dir.mkdir()
-    components = []
-    prices = []
-    for target, config in COMPONENTS.items():
-        count = config["feature_count"]
-        weights = np.exp2(-ages / config["half_life_days"])
-        outcome = actual - reference if target == "residual" else actual
-        dataset = lgb.Dataset(features[:, :count], label=outcome, weight=weights)
-        parameters = {**BOOSTING_PARAMETERS, "num_leaves": config["num_leaves"]}
-        fitted = lgb.train(parameters, dataset, num_boost_round=config["rounds"])
-        fitted.save_model(str(model_dir / f"{target}.txt"))
-        components.append({"trees": [export_node(tree["tree_structure"]) for tree in fitted.dump_model()["tree_info"]]})
-        prediction = fitted.predict(validation_features[:, :count], num_threads=2)
-        prices.append(prediction + validation_reference if target == "residual" else prediction)
-    predictor = {"schema_version": 4, "features": list(LIGHTGBM_FEATURES), "components": components}
-    return json.dumps(predictor, allow_nan=False), (prices[0] + prices[1]) / 2
+def fit_spark(training, validation, feature_columns, output_dir):
+    quantiles = training.approxQuantile(feature_columns, [0.5], 0.001)
+    if any(not values for values in quantiles):
+        missing = [name for name, values in zip(LIGHTGBM_FEATURES, quantiles, strict=True) if not values]
+        raise ValueError(f"Variables sans valeur d'entraînement : {', '.join(missing)}")
+    medians = [values[0] for values in quantiles]
+    fill = dict(zip(feature_columns, medians, strict=True))
+    assembler = VectorAssembler(inputCols=feature_columns, outputCol="features")
+    train_vectors = assembler.transform(training.na.fill(fill)).withColumn("label", F.col(TARGET) - F.col(BASELINE))
+    validation_vectors = assembler.transform(validation.na.fill(fill))
+    model = GBTRegressor(**BOOSTING_PARAMETERS).fit(train_vectors)
+    model.write().save(str(output_dir / "spark_model"))
+    predictor = {
+        "schema_version": 5, "features": list(LIGHTGBM_FEATURES), "medians": medians,
+        "trees": [export_node(tree._java_obj.rootNode()) for tree in model.trees],
+        "tree_weights": list(model.treeWeights),
+    }
+    return json.dumps(predictor, allow_nan=False), model.transform(validation_vectors)
 
 
 def evaluate_and_save(spark, client, args, output_dir):
@@ -150,27 +133,27 @@ def evaluate_and_save(spark, client, args, output_dir):
     prepared = transformed.select("timestamp_utc", "country_code", BASELINE, TARGET,
                                   *[F.col("values")[i].alias(name) for i, name in enumerate(feature_columns)]).cache()
     split = F.lit(VALIDATION_START).cast("timestamp")
-    training = (prepared.where(F.col("timestamp_utc") < split).orderBy("timestamp_utc", "country_code")
-                .select(F.unix_timestamp("timestamp_utc").alias("epoch"), BASELINE, TARGET, *feature_columns).collect())
+    training = prepared.where(F.col("timestamp_utc") < split)
+    validation = prepared.where(F.col("timestamp_utc") >= split)
     holdout = source.where(F.col("timestamp_utc") >= split).orderBy("timestamp_utc", "country_code").select(
         F.date_format("timestamp_utc", "yyyy-MM-dd'T'HH:mm:ss'Z'").alias("timestamp_utc"),
         TARGET, *LIGHTGBM_INPUT_COLUMNS,
     ).collect()
-    training_count, validation_count = len(training), len(holdout)
+    training_count, validation_count = training.count(), len(holdout)
     if min(training_count, validation_count) < MINIMUM_ROWS:
         raise ValueError("Volume insuffisant pour l’entraînement ou la validation")
 
-    values = np.asarray([
-        lightgbm_features(row.timestamp_utc, [row[name] for name in LIGHTGBM_INPUT_COLUMNS]) for row in holdout
-    ], dtype=float)
-    reference_prices = values[:, 0]
-    model_json, native_prices = fit_lightgbm(training, feature_columns, values, reference_prices, output_dir)
+    model_json, native = fit_spark(training, validation, feature_columns, output_dir)
+    native_prices = [row[BASELINE] + row.prediction for row in
+                     native.orderBy("timestamp_utc", "country_code").select(BASELINE, "prediction").collect()]
     predictor = json.loads(model_json)
     payloads = [row.asDict() for row in holdout]
     portable_prices = [predict_price(payload, predictor) for payload in payloads]
-    max_error = float(np.max(np.abs(portable_prices - native_prices)))
+    if not all(isfinite(value) for value in portable_prices + native_prices):
+        raise ValueError("Prédiction non finie pendant la validation")
+    max_error = max(abs(portable - native) for portable, native in zip(portable_prices, native_prices, strict=True))
     if not isfinite(max_error) or max_error > 1e-6:
-        raise ValueError("La prédiction du JSON diffère du résultat LightGBM")
+        raise ValueError("La prédiction du JSON diffère du résultat Spark ML")
 
     predictions = {"candidate": "candidate", "day_ahead": BASELINE}
     rows = [
@@ -195,8 +178,8 @@ def evaluate_and_save(spark, client, args, output_dir):
         "training_end_exclusive": VALIDATION_START, "training_start": TRAIN_START,
         "validation_start": VALIDATION_START, "validation_end_exclusive": VALIDATION_END,
         "training_rows": training_count, "validation_rows": validation_count,
-        "algorithm": "lightgbm_ensemble",
-        "algorithm_parameters": {"shared": BOOSTING_PARAMETERS, "components": COMPONENTS},
+        "algorithm": "spark_ml_gbt_regressor",
+        "algorithm_parameters": BOOSTING_PARAMETERS,
         "metrics": metrics, "monthly_metrics": monthly_metrics,
         "approved": should_promote(metrics), "max_parity_error": max_error,
     }
@@ -240,11 +223,11 @@ def main():
         finally:
             spark.stop()
         upload_artifacts(client, output_dir / "features", features_uri)
-        upload_artifacts(client, output_dir / "lightgbm_model", f"{output_uri}/lightgbm_model")
+        upload_artifacts(client, output_dir / "spark_model", f"{output_uri}/spark_model")
         upload_artifacts(client, output_dir / "predictor", artifact_uri)
     report.update(
         artifact_uri=artifact_uri, predictor_uri=f"{artifact_uri}/{MODEL_FILE}", features_uri=features_uri,
-        lightgbm_model_uri=f"{output_uri}/lightgbm_model", cloud_run_execution=execution,
+        spark_model_uri=f"{output_uri}/spark_model", cloud_run_execution=execution,
     )
     try:
         put_json(client, args.report_uri, report)

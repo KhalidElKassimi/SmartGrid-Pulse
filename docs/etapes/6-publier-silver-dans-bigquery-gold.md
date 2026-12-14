@@ -19,7 +19,7 @@ La configuration [terraform/gold/main.tf](../../terraform/gold/main.tf) utilise 
 
 ## Tables et règles du MERGE
 
-`Fact_Energy_KPI` contient **une ligne par pays et par heure UTC**. Elle est partitionnée par date de mesure. `price_actual_eur_mwh` contient le prix réel du batch ou le prix estimé par LightGBM pour l’IoT. Malgré son nom, cette colonne contient donc une estimation pour l’IoT : utilise `source` pour les distinguer et `model_version` pour identifier le modèle. Le prix annoncé la veille reste séparé dans `price_day_ahead_eur_mwh`.
+`Fact_Energy_KPI` contient **une ligne par pays et par heure UTC**. Elle est partitionnée par date de mesure. `price_actual_eur_mwh` contient le prix réel du batch ou le prix estimé par le modèle approuvé pour l’IoT. Malgré son nom, cette colonne contient donc une estimation pour l’IoT : utilise `source` pour les distinguer et `model_version` pour identifier le modèle. Le prix annoncé la veille reste séparé dans `price_day_ahead_eur_mwh`.
 
 | Dimension | Clé | Valeur ou attributs |
 | --- | --- | --- |

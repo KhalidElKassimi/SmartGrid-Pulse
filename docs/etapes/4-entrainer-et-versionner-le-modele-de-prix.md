@@ -11,21 +11,21 @@ La configuration [terraform/ml/main.tf](../../terraform/ml/main.tf) utilise un �
 | API Vertex AI | Active le registre des modèles. L’étape utilise l’API Cloud Run déjà activée par l’étape 3. |
 | IAM | Le compte `smartgrid-ml-trainer` peut lire la table Silver, lancer des requêtes BigQuery et écrire dans le bucket ML. Composer peut lancer ce job et enregistrer le modèle. Le compte Cloud Build lit les sources. Terraform attribue le rôle `roles/aiplatform.serviceAgent` à l’agent Vertex AI du projet, qui accède aux artefacts et à l’image. |
 | Bucket privé `smartgrid-pulse-v2-aya-ml` | Stocke les scripts versionnés, les données préparées, les rapports et les modèles. La gestion des versions GCS garde les versions précédentes du manifeste d’approbation. |
-| Cloud Build et Artifact Registry | Le [script de construction partagé](../../terraform/scripts/build_image.ps1) lance Cloud Build. Il construit deux images et les publie dans le dépôt `smartgrid-batch`. L’image d’entraînement embarque Spark, LightGBM et la requête Silver. L’image de prédiction fournit le serveur associé au registre Vertex AI. |
-| Cloud Run Job `smartgrid-train-price` | Exécute une tâche de **2 vCPU et 4 Gio**, avec une limite de **60 minutes**. Le [Dockerfile d’entraînement](../../ml/Dockerfile.train) installe Java, PySpark, LightGBM et les clients Google Cloud. |
+| Cloud Build et Artifact Registry | Le [script de construction partagé](../../terraform/scripts/build_image.ps1) lance Cloud Build. Il construit deux images et les publie dans le dépôt `smartgrid-batch`. L’image d’entraînement embarque Spark ML et la requête Silver. L’image de prédiction fournit le serveur associé au registre Vertex AI. |
+| Cloud Run Job `smartgrid-train-price` | Exécute une tâche de **2 vCPU et 4 Gio**, avec une limite de **60 minutes**. Le [Dockerfile d’entraînement](../../ml/Dockerfile.train) installe Java, PySpark et les clients Google Cloud. |
 | Cloud Composer | Terraform publie `train_model.py` une fois le job, ses droits et l’image de prédiction prêts. |
 
 Spark tourne en mode local sur deux threads dans le conteneur. Le calcul utilise le quota régional Cloud Run. Les sorties Terraform donnent le chemin du bucket ML et celui du manifeste approuvé. [Quotas Cloud Run](https://docs.cloud.google.com/run/quotas)
 
 ## Ordre des exécutions
 
-**BigQuery Silver → Composer `train_model` → Cloud Run Job avec Spark et LightGBM → sauvegarde GCS → Vertex AI Model Registry → manifeste approuvé dans GCS.**
+**BigQuery Silver → Composer `train_model` → Cloud Run Job avec Spark ML → sauvegarde GCS → Vertex AI Model Registry → manifeste approuvé dans GCS.**
 
 | Ordre | Outil et fichier | Entrée et sortie |
 | --- | --- | --- |
 | 1. Vérifier Silver | Composer exécute [`silver_snapshot.sql`](../../ml/silver_snapshot.sql) depuis [`train_model.py`](../../ml/train_model.py). | La requête identifie le dernier `MERGE` batch qui a écrit des versions dans Silver et dont la sauvegarde GCS est confirmée dans `ops_smartgrid.pipeline_runs`. Composer transmet l’heure de référence au Cloud Run Job. |
 | 2. Lire et préparer les données | Le Cloud Run Job exécute [`train_price.py`](../../ml/train_price.py) et [`training_rows.sql`](../../ml/training_rows.sql). | BigQuery lit directement `silver_smartgrid.energy_weather_clean`. La requête sélectionne les observations `BATCH` visibles au point de reprise et dont les deux prix sont renseignés. Spark reçoit les colonnes utiles et prépare les variables avec [`price_predictor.py`](../../ml/price_predictor.py). |
-| 3. Entraîner et évaluer | LightGBM et Spark dans le même Cloud Run Job. | LightGBM entraîne deux modèles. Le job fait la moyenne de leurs prix et vérifie que le JSON utilisé par le service IoT reproduit le calcul. Spark mesure les erreurs sur 2017 et prépare les fichiers et le rapport pour GCS. |
+| 3. Entraîner et évaluer | Spark ML dans le Cloud Run Job. | Spark entraîne un GBTRegressor sur le résidu du prix annoncé. Le job vérifie que le JSON utilisé par le service IoT reproduit le calcul et mesure les erreurs sur 2017. |
 | 4. Versionner le candidat | Composer et Vertex AI Model Registry. | Composer enregistre le dossier du modèle GCS et l’image publiée à partir du [Dockerfile de prédiction](../../ml/Dockerfile) et de [`serving.py`](../../ml/serving.py). Le registre conserve une version de `smartgrid-price-h` avec le résultat de la validation. [Import de modèles Vertex AI](https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/model-registry/import-model) |
 | 5. Publier la décision | Composer et Cloud Storage. | Quand le candidat est approuvé, Composer écrit `ml_release/current.json` avec le chemin de `price_model.json` et l’identifiant exact de la version Vertex AI. Ce manifeste est la référence que l’étape IoT utilisera. |
 
@@ -38,21 +38,22 @@ C’est un **apprentissage supervisé de type régression**. Chaque ligne histor
 - **Première version déployée** · Une régression linéaire régularisée (`LinearRegression` de Spark MLlib, avec `regParam=0.01`). Elle estime une correction à partir d’une somme pondérée des variables.
 - **Candidat précédent testé en local** · La moyenne de deux variantes qui combinent chacune une régression linéaire et des arbres de Spark MLlib.
 - **Version 2 approuvée sur GCP** · La moyenne à 50/50 de **deux modèles LightGBM**. Chaque modèle combine des arbres de décision. Le premier estime une correction au prix annoncé. Le second estime directement le prix de H. [Paramètres de LightGBM](https://lightgbm.readthedocs.io/en/v4.6.0/Parameters.html)
+- **Nouveau candidat** · Un `GBTRegressor` Spark ML estime la correction au prix annoncé. Ses résultats et son approbation restent à mesurer lors d'un entraînement.
 
 ### Variable dépendante à prédire
 
-La cible métier est **`electricity_price_eur_mwh`**, le prix réel de l’électricité en Espagne pour l’heure H. Le premier modèle apprend le **résidu**, qui est l’écart entre ce prix réel et le prix annoncé la veille pour H. Le second apprend directement le prix réel de H.
+La cible métier est **`electricity_price_eur_mwh`**, le prix réel de l’électricité en Espagne pour l’heure H. Le modèle apprend le **résidu**, qui est l’écart entre ce prix réel et le prix annoncé la veille pour H.
 
 ```text
 Correction à apprendre = prix réel de H − prix annoncé la veille pour H
 Prix estimé de H       = prix annoncé la veille pour H + correction estimée
 ```
 
-Si le prix annoncé pour 14 h est de 60 €/MWh et que la correction estimée est de −4 €/MWh, le premier modèle donne 56 €/MWh. Si le second donne 58 €/MWh, le candidat renvoie la moyenne, soit 57 €/MWh. Le prix réel sert à entraîner les modèles puis à mesurer leur erreur sur 2017.
+Si le prix annoncé pour 14 h est de 60 €/MWh et que la correction estimée est de −4 €/MWh, le modèle donne 56 €/MWh. Le prix réel sert à entraîner le modèle puis à mesurer son erreur sur 2017.
 
 ### Variables indépendantes utilisées
 
-Le modèle qui corrige le prix annoncé utilise les **13 variables** du premier tableau. Le modèle direct utilise aussi les **11 variables supplémentaires** du second tableau. Toutes viennent des champs du même message IoT de H ou de calculs à partir de ces champs. [`price_predictor.py`](../../ml/price_predictor.py)
+Le modèle utilise les **24 variables** des deux tableaux. Toutes viennent des champs du même message IoT de H ou de calculs à partir de ces champs. [`price_predictor.py`](../../ml/price_predictor.py)
 
 | Variable | Ce qu’elle apporte pour l’heure H |
 | --- | --- |
@@ -70,7 +71,7 @@ Le modèle qui corrige le prix annoncé utilise les **13 variables** du premier 
 
 `timestamp_utc` sert à calculer les variables de calendrier et à découper les périodes. Avec `country_code`, il permet de vérifier qu’il existe une seule observation par pays et par heure.
 
-| Variables supplémentaires du modèle direct | Ce qu’elles apportent |
+| Variables supplémentaires | Ce qu’elles apportent |
 | --- | --- |
 | `pressure_5_city_mean_hpa` et `cloud_cover_5_city_mean_pct` | Pression moyenne et couverture nuageuse moyenne. |
 | `temperature_range_c` | Différence entre les températures maximale et minimale à partir des moyennes des cinq villes. |
@@ -83,13 +84,13 @@ Le modèle qui corrige le prix annoncé utilise les **13 variables** du premier 
 ### Étapes de l’entraînement
 
 1. **Sélectionner les observations.** [`training_rows.sql`](../../ml/training_rows.sql) lit dans BigQuery Silver les versions `BATCH` valides au dernier point de reprise confirmé. La requête garde les heures de 2015 à 2017 où les deux prix sont renseignés. Spark vérifie l’unicité par pays et par heure.
-2. **Préparer les variables.** [`train_price.py`](../../ml/train_price.py) calcule et assemble les 24 variables avec Spark. LightGBM apprend quelle branche suivre quand une valeur facultative est vide. Le JSON conserve ce choix pour la prédiction.
-3. **Choisir les réglages sur 2016.** Les essais locaux ont validé chacun des trois derniers trimestres de 2016 en entraînant les modèles sur les heures antérieures au trimestre. Le choix a pris en compte la MAE et la RMSE. Il a retenu une paire de modèles dont les estimations sont moyennées à 50/50. Le job réutilise ces réglages pour chaque entraînement.
-4. **Réentraîner sur 2015–2016.** LightGBM entraîne les deux modèles sur les **17 544 heures** et optimise l’erreur absolue. Le modèle de correction utilise 180 arbres et une observation vieille de **180 jours** compte moitié moins que la plus récente. Le modèle direct utilise 120 arbres et applique la même règle avec **365 jours**.
+2. **Préparer les variables.** [`train_price.py`](../../ml/train_price.py) calcule les 24 variables avec Spark. Les valeurs manquantes sont remplacées par les médianes estimées sur les données d'apprentissage ; une variable entièrement vide provoque une erreur.
+3. **Appliquer les réglages.** Le job utilise notamment 100 itérations, une profondeur maximale de 5 et un pas de 0,05.
+4. **Entraîner sur 2015–2016.** Spark ML entraîne un GBTRegressor sur le résidu, avec la perte quadratique par défaut.
 5. **Comparer sur 2017.** Spark compare le prix prédit au prix réel sur les **8 760 heures de 2017**. Il calcule les erreurs globales et par mois. La **MAE** est l’erreur absolue moyenne en €/MWh. La **RMSE** donne plus de poids aux gros écarts. Le candidat doit avoir une MAE plus faible et une RMSE au plus égale à celles du prix de référence et du modèle approuvé s’il existe.
-6. **Vérifier le JSON et préparer la publication.** Le job compare le résultat du JSON aux prédictions natives de LightGBM pour les mêmes heures. Il sauvegarde les modèles, les variables et les scores dans GCS. Composer enregistre le candidat dans Vertex AI et met à jour `ml_release/current.json` si le candidat passe les critères.
+6. **Vérifier le JSON et préparer la publication.** Le job compare le résultat du JSON aux prédictions natives de Spark ML pour les mêmes heures. Il sauvegarde le modèle, les variables et les scores dans GCS. Composer enregistre le candidat dans Vertex AI et met à jour `ml_release/current.json` si le candidat passe les critères.
 
-Le JSON du nouveau candidat contient les arbres des deux modèles au format 4. L’image IoT embarque le code partagé qui lit ce format et applique le calcul vérifié pendant la validation. Si un service IoT est déjà déployé, son image doit prendre en charge le format 4 avant la publication du candidat.
+Le JSON du nouveau candidat contient les arbres, leurs poids et les médianes au format 5. Le lecteur conserve aussi la compatibilité avec les formats précédents, dont le LightGBM actif. **Déployer l'image IoT avec le nouveau lecteur avant de lancer et publier un candidat Spark ML** : une ancienne image ne sait pas lire le format 5.
 
 ## Premier entraînement et contrôle mensuel
 
@@ -100,7 +101,7 @@ Le DAG est programmé à **05 h UTC**. Jusqu’à la première évaluation, il r
 | Sortie | Chemin dans le bucket ML |
 | --- | --- |
 | Variables préparées en Parquet | `ml_features/date=YYYY-MM-DD/attempt=…/date=YYYY-MM-DD/`. La première date correspond à l’exécution et la seconde à la date de mesure. |
-| Modèles LightGBM et JSON portable | Le dossier `ml_training/date=YYYY-MM-DD/run=…/attempt=…/` contient `lightgbm_model/residual.txt`, `lightgbm_model/direct.txt` et `predictor/price_model.json`. |
+| Modèle Spark ML et JSON portable | Le dossier `ml_training/date=YYYY-MM-DD/run=…/attempt=…/` contient `spark_model/` et `predictor/price_model.json`. |
 | Algorithme, paramètres, volumes et scores globaux et mensuels | `ml_training/date=YYYY-MM-DD/run=…/report.json`. |
 | Version approuvée et dernière décision | `ml_release/current.json` et `ml_release/last_evaluation.json`. |
 
@@ -108,7 +109,7 @@ Le DAG est programmé à **05 h UTC**. Jusqu’à la première évaluation, il r
 
 ## État du déploiement
 
-Le flux ML a été déployé le 30 novembre 2026 dans `europe-west1`. Les deux images sont publiées, le Cloud Run Job `smartgrid-train-price` est prêt et Composer a importé le DAG `train_model`. Le plan Terraform après déploiement confirme que l’infrastructure correspond à la configuration. Le script de construction vérifie l’état de Cloud Build toutes les dix secondes pour rester sous le quota des lectures. [Fréquence de vérification Cloud Build](https://docs.cloud.google.com/sdk/gcloud/reference/builds/submit#--polling-interval)
+Le flux ML précédent a été déployé le 30 novembre 2026 dans `europe-west1`. Les résultats ci-dessous concernent LightGBM, pas le nouveau candidat Spark ML. Le script de construction vérifie l’état de Cloud Build toutes les dix secondes pour rester sous le quota des lectures. [Fréquence de vérification Cloud Build](https://docs.cloud.google.com/sdk/gcloud/reference/builds/submit#--polling-interval)
 
 Composer a lancé l’entraînement des deux modèles LightGBM sur les **17 544 heures de 2015–2016** lues dans BigQuery Silver. Le job a évalué le résultat sur les **8 760 heures de 2017**, puis Composer a publié la version approuvée `smartgrid-price-h@2` dans Vertex AI. Le manifeste GCS `ml_release/current.json` indique au service IoT quelle version et quel fichier de prédiction utiliser.
 
