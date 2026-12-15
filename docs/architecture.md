@@ -1,19 +1,19 @@
 # Architecture GCP de SmartGrid Pulse
 
-![Schéma compact SmartGrid Pulse avec les icônes des outils et trois cadres pour Silver, la publication Gold et la restitution](./SmartGrid-Pulse-schema-GCP-compact.png)
+![Schéma compact SmartGrid Pulse avec les icônes des outils et trois cadres pour Silver, la publication Gold et la restitution](./SmartGrid-Pulse-GCP-cadres-GBTRegressor.png)
 
-[Consulter le PDF d’architecture](./SmartGrid-Pulse-architecture-GCP.pdf)
+[Consulter le PDF d’architecture](./SmartGrid-Pulse-GCP-cadres-GBTRegressor.pdf)
 
 [Suivre le code des pipelines Composer et Cloud Run](./tech/README.md)
 
 La section 5 détaille le modèle Gold.
 
-SmartGrid Pulse combine un **batch historique planifié** pour les données de 2015 à 2017 et un **flux IoT simulé**, traité message par message à partir des données de 2018. Les deux parcours rejoignent le même Silver dans BigQuery. Un seul Gold alimente un seul rapport Looker Studio. Ce document décrit l’architecture cible.
+SmartGrid Pulse combine un **batch historique planifié** pour les données de 2015 à 2017 et un **flux IoT simulé**, traité message par message à partir des données de 2018. Les deux parcours rejoignent le même Silver dans BigQuery. Un seul Gold alimente un seul rapport Data Studio. Ce document décrit l’architecture cible.
 
 - **Batch** → Cloud Storage Raw Bronze → Cloud Composer `load_history` → Cloud Run Job avec PySpark et Great Expectations → BigQuery Silver.
 - **IoT** → Cloud Run Job de simulation → Pub/Sub → service Cloud Run → nettoyage, qualité et prédiction → BigQuery Silver.
 - **ML** → BigQuery Silver → Cloud Composer `train_model` → Cloud Run Job avec Spark ML → fichiers GCS et Model Registry → modèle approuvé utilisé par le service Cloud Run IoT.
-- **Publication** → BigQuery Silver → Cloud Composer `publish_gold` → BigQuery Gold → Looker Studio. Le chargement Gold démarre après confirmation de la sauvegarde Silver dans Cloud Storage.
+- **Publication** → BigQuery Silver → Cloud Composer `publish_gold` → BigQuery Gold → Data Studio. Le chargement Gold démarre après confirmation de la sauvegarde Silver dans Cloud Storage.
 
 ## 1. Charger le batch historique dans Silver
 
@@ -43,7 +43,7 @@ Le **Cloud Run Job de simulation** lit [les 8 757 événements IoT de 2018](../d
 | 6. Sauvegarder Silver | Après confirmation de l’écriture, la fonction `backup_silver_event` du service Cloud Run relit les lignes Silver par `event_id` et crée un fichier NDJSON et un manifeste. | `silver/iot/date=<date de mesure UTC>/event=<event_id>/`. Cloud Run écrit l’URI, l’heure de lecture, le nombre de lignes et le statut de la copie dans `pipeline_runs`. |
 | 7. Confirmer la sauvegarde pour Gold | Cloud Run écrit le statut `backup_silver` dans BigQuery après la copie. | Le DAG `publish_gold` lit ces confirmations toutes les cinq minutes. |
 
-Le temps réel concerne le trajet **Pub/Sub → Cloud Run → BigQuery Silver**, traité à chaque événement. Gold dépend ensuite du démarrage du DAG `publish_gold` et le rapport de la fraîcheur configurée dans Looker Studio. [Fiche de l’étape 5](./etapes/5-preparer-le-flux-iot-vers-silver.md)
+Le temps réel concerne le trajet **Pub/Sub → Cloud Run → BigQuery Silver**, traité à chaque événement. Gold dépend ensuite du démarrage du DAG `publish_gold` et le rapport de la fraîcheur configurée dans Data Studio. [Fiche de l’étape 5](./etapes/5-preparer-le-flux-iot-vers-silver.md)
 
 ## 3. Appliquer les mêmes règles de qualité aux deux parcours
 
@@ -65,14 +65,14 @@ Par exemple, une humidité hors de l’intervalle 0–100 produit un rejet avec 
 
 Le DAG écrit dans `ops_smartgrid.pipeline_runs` les tables sources, la période, les volumes, les scores, les versions et la décision de mise en service. [Fiche de l’étape 4](./etapes/4-entrainer-et-versionner-le-modele-de-prix.md)
 
-## 5. Construire Gold et alimenter Looker Studio
+## 5. Construire Gold et alimenter Data Studio
 
-**BigQuery Silver → Cloud Composer `publish_gold` → BigQuery Gold → Looker Studio**
+**BigQuery Silver → Cloud Composer `publish_gold` → BigQuery Gold → Data Studio**
 
 1. Toutes les cinq minutes, le DAG repère dans `pipeline_runs` les lots batch et les événements IoT sauvegardés qui attendent leur publication.
 2. Composer lance le SQL de publication. **BigQuery lit les versions confirmées dans la table Silver**, à partir de la fenêtre du batch ou de l’identifiant de l’événement IoT. Cloud Storage sert à restaurer Silver en cas de besoin.
 3. BigQuery alimente les dimensions et l’unique table de faits `Fact_Energy_KPI` dans `gold_smartgrid`. Le Silver fournit les observations et les prévisions nettoyées.
-4. Le DAG écrit le statut, la durée, les volumes et l’heure de publication dans `ops_smartgrid.pipeline_runs`. **Un seul rapport Looker Studio** lit Gold pour afficher les mesures d’énergie, le lien entre météo et demande, et les résultats des prévisions. Le monitoring se consulte dans les tables BigQuery `ops_smartgrid`.
+4. Le DAG écrit le statut, la durée, les volumes et l’heure de publication dans `ops_smartgrid.pipeline_runs`. **Un seul rapport Data Studio** lit Gold pour afficher les mesures d’énergie, le lien entre météo et demande, et les résultats des prévisions. Le monitoring se consulte dans les tables BigQuery `ops_smartgrid`.
 
 ### Table de faits unique
 
@@ -109,7 +109,7 @@ Par exemple, `Dim_Temperature` contient `temperature_id`, `temperature_c` et `te
 
 `Dim_Weather` utilise les codes de `weather_id_mode`. Le batch historique contient 26 codes et le flux IoT en contient 22. Pour une valeur météo indisponible, la dimension concernée utilise une entrée « Inconnue », avec une valeur vide pour les mesures numériques. C’est le cas pour la direction du vent sur six événements IoT.
 
-### Analyse dans Looker Studio
+### Analyse dans Data Studio
 
 La vue `vw_demand_weather` expose `total_load_mw` et la température exacte pour calculer la corrélation. Le libellé sert à filtrer par groupe. Le rapport peut afficher un point par heure où la charge réelle est renseignée. Les colonnes de prix permettent d’afficher séparément le prix réel, le prix annoncé la veille et le prix prédit pour H. [Fiche de l’étape 6](./etapes/6-publier-silver-dans-bigquery-gold.md)
 

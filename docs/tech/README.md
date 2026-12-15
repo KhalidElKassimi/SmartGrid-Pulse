@@ -24,7 +24,7 @@ Pour les conditions de chaque parcours et les lignes écrites dans le suivi, ouv
 | **Bronze** | Le fichier ou le message arrive. On garde le contenu brut. |
 | **Staging** | Les données passent dans une table de travail pour être préparées et vérifiées. |
 | **Silver** | Les données contrôlées sont enregistrées dans BigQuery. Une copie est aussi sauvegardée dans Cloud Storage. |
-| **Gold** | Les données sont organisées pour les rapports, notamment Looker Studio. |
+| **Gold** | Les données sont organisées pour les rapports, notamment Data Studio. |
 
 Par exemple, une ligne corrigée peut passer du CSV à Silver. Après confirmation de sa sauvegarde, Gold lit cette ligne dans Silver et la prépare pour le rapport.
 

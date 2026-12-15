@@ -5,7 +5,7 @@ SmartGrid Pulse est un projet de traitement et d’analyse de données d’élec
 - un **traitement batch** des données historiques de 2015 à 2017 ;
 - un **modèle de machine learning** qui estime le prix de l’électricité pour une heure donnée ;
 - un **flux IoT simulé** qui envoie les données de 2018 une ligne à la fois ;
-- une couche **Gold** destinée à l’analyse et aux rapports Looker Studio.
+- une couche **Gold** destinée à l’analyse et aux rapports Data Studio.
 
 Une ligne représente une heure en UTC pour un pays. Elle peut contenir, par exemple, la charge électrique, la production, la température et le prix de l’électricité.
 
@@ -30,7 +30,7 @@ Ce schéma présente les services Google Cloud et les outils utilisés par chaqu
 | **Great Expectations** | Outil qui vérifie que les données respectent des règles de qualité. | Contrôle notamment les champs obligatoires et les limites des valeurs dans les parcours batch et IoT. |
 | **Spark ML** | Bibliothèque de machine learning de Spark. | Entraîne un modèle à arbres pour estimer la correction au prix annoncé. |
 | **Vertex AI Model Registry** | Registre Google Cloud qui conserve les références et les versions des modèles. | Enregistre chaque candidat entraîné. Le service IoT lit ensuite le fichier du modèle approuvé dans Cloud Storage. |
-| **Looker Studio** | Outil de création de rapports et de graphiques. | Peut lire la vue BigQuery Gold pour visualiser les données d’énergie, de météo et de prix. Le rapport est à configurer séparément. |
+| **Data Studio** | Outil de création de rapports et de graphiques. | Peut lire la vue BigQuery Gold pour visualiser les données d’énergie, de météo et de prix. Le rapport est à configurer séparément. |
 | **Dataplex / Knowledge Catalog** | Service de catalogue et de gouvernance des données. | Documente les tables et leur provenance ; la partie Dataplex du projet est facultative. |
 | **Terraform** | Outil qui décrit et déploie des ressources d’infrastructure à partir de fichiers de configuration. | Crée les ressources GCP et configure leurs accès. |
 | **Cloud Build / Artifact Registry** | Cloud Build construit des images de conteneurs ; Artifact Registry les stocke. | Construisent et conservent les images utilisées par les jobs et le service Cloud Run. |
@@ -72,10 +72,10 @@ flowchart LR
     CHECK -->|"reçus publish_backup absents"| G["Composer<br/>DAG publish_gold<br/>lance la requête de publication"]
     S --> G
     G -->|"MERGE dans faits et dimensions"| GOLD["BigQuery Gold<br/>faits, dimensions, vue"]
-    GOLD --> L["Looker Studio<br/>lit la vue Gold"]
+    GOLD --> L["Data Studio<br/>lit la vue Gold"]
 ```
 
-Le schéma décrit le fonctionnement prévu par le code. Terraform crée les ressources ; les traitements doivent ensuite être exécutés. Le rapport Looker Studio est à configurer séparément.
+Le schéma décrit le fonctionnement prévu par le code. Terraform crée les ressources ; les traitements doivent ensuite être exécutés. Le rapport Data Studio est à configurer séparément.
 
 ### 1. Batch : charger l’historique
 
@@ -106,7 +106,7 @@ Le flux IoT utilise les colonnes d’historique de Silver, mais **ne crée pas d
 
 Le DAG `publish_gold` lit les confirmations de sauvegarde Silver dans `ops_smartgrid.pipeline_runs`. Pour chaque sauvegarde prête et non encore publiée, BigQuery lit les valeurs correspondantes **dans la table Silver**, puis met à jour les dimensions et la table de faits Gold. La copie Cloud Storage sert de sauvegarde ; elle n’est pas la source des valeurs publiées.
 
-La vue `gold_smartgrid.vw_demand_weather` rassemble les informations nécessaires aux analyses. Un rapport Looker Studio peut la lire.
+La vue `gold_smartgrid.vw_demand_weather` rassemble les informations nécessaires aux analyses. Un rapport Data Studio peut la lire.
 
 Dans Gold, `price_actual_eur_mwh` contient :
 

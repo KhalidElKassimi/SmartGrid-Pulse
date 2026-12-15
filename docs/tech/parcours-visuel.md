@@ -212,7 +212,7 @@ flowchart TD
 
 ## 4. Gold : les données prêtes pour le rapport
 
-Gold est la partie que Looker Studio affiche. Une donnée n'arrive dans Gold que si sa sauvegarde dans Silver est confirmée. Gold lit les lignes dans Silver, pas les fichiers de sauvegarde.
+Gold est la partie que Data Studio affiche. Une donnée n'arrive dans Gold que si sa sauvegarde dans Silver est confirmée. Gold lit les lignes dans Silver, pas les fichiers de sauvegarde.
 
 Le DAG `publish_gold` tourne toutes les 5 minutes. Le processeur IoT peut aussi le lancer dès qu'un événement est sauvegardé. Toutes les étapes sont faites par **une seule requête SQL** envoyée à BigQuery.
 
@@ -232,7 +232,7 @@ flowchart TD
 
     G7["6. Écrire le bilan publish<br/>Nombre de lignes lues, écrites, et de sauvegardes publiées"]
 
-    G8["7. Looker Studio affiche Gold<br/>Il lit la vue vw_demand_weather<br/><i>Exemple : la charge de ES à 08 h.</i>"]
+    G8["7. Data Studio affiche Gold<br/>Il lit la vue vw_demand_weather<br/><i>Exemple : la charge de ES à 08 h.</i>"]
 
     STOP["Arrêt : publish FAILED<br/>Gold n'est pas modifié"]
 

@@ -15,7 +15,7 @@ La configuration [terraform/gold/main.tf](../../terraform/gold/main.tf) utilise 
 | 3 | BigQuery Silver | Pour le batch, le SQL utilise la fenêtre et l’heure du `MERGE` Silver pour retrouver les versions sauvegardées. Pour le flux IoT, il utilise le jour et l’identifiant du message. La copie GCS sert de sauvegarde et de confirmation. BigQuery Silver fournit les données. |
 | 4 | BigQuery Gold | Le SQL met à jour les dimensions, puis la table de faits. Il enregistre les confirmations de publication dans la même transaction. |
 | 5 | BigQuery Ops | `pipeline_runs` conserve le statut, la durée, le nombre de sauvegardes publiées et les volumes lus et écrits. Quand il n’y a rien à publier, le statut du passage est `SKIPPED`. Une erreur est enregistrée et Composer peut réessayer. |
-| 6 | [Vue BigQuery](../../gold/demand_weather.sql) | `vw_demand_weather` relie les faits aux dimensions. Elle expose les prix, la charge et la température exacte pour les graphiques Looker Studio. |
+| 6 | [Vue BigQuery](../../gold/demand_weather.sql) | `vw_demand_weather` relie les faits aux dimensions. Elle expose les prix, la charge et la température exacte pour les graphiques Data Studio. |
 
 ## Tables et règles du MERGE
 

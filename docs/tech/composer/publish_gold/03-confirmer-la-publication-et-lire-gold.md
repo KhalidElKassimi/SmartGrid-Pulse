@@ -25,7 +25,7 @@ Par exemple, une confirmation Silver pour l’événement `evt-exemple-0800` con
 
 Une **vue** est une requête enregistrée. Elle présente ensemble des données qui sont rangées dans plusieurs tables.
 
-Ici, `gold_smartgrid.vw_demand_weather` rassemble par exemple la charge, le prix et la température. Looker Studio peut lire cette vue pour construire un graphique. Il lit des données présentées par BigQuery ; le graphique n’est pas lui-même la table Gold.
+Ici, `gold_smartgrid.vw_demand_weather` rassemble par exemple la charge, le prix et la température. Data Studio peut lire cette vue pour construire un graphique. Il lit des données présentées par BigQuery ; le graphique n’est pas lui-même la table Gold.
 
 La définition de la vue est dans [`gold/demand_weather.sql`](../../../../gold/demand_weather.sql). Elle part de `Fact_Energy_KPI` et utilise des jointures — des liens entre tables — pour retrouver les descriptions dans les dimensions. Par exemple, elle relie `temperature_mean_id` à `Dim_Temperature.temperature_id` pour afficher la température et son libellé.
 

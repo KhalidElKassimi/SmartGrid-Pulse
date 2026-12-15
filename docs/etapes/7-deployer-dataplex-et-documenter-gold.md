@@ -17,7 +17,7 @@ Un aspect est la fiche ajoutée à une entrée du catalogue. Les fiches sont dé
 | Gold | Dataset `gold_smartgrid`, table `Fact_Energy_KPI`, les neuf dimensions dont `Dim_Date_Time`, et la vue `vw_demand_weather` |
 | Ops | `pipeline_runs` et `data_quality_rejects` |
 
-La fiche de `Fact_Energy_KPI` indique la clé **pays et heure UTC**, les unités **MW** et **€/MWh**, et l’origine Silver par `publish_gold`. Elle précise que `price_actual_eur_mwh` contient le prix réel batch ou le prix prédit pour H par le modèle approuvé selon la source ; le prix annoncé la veille reste séparé. La fiche de la vue indique son rôle comme source pour Looker Studio.
+La fiche de `Fact_Energy_KPI` indique la clé **pays et heure UTC**, les unités **MW** et **€/MWh**, et l’origine Silver par `publish_gold`. Elle précise que `price_actual_eur_mwh` contient le prix réel batch ou le prix prédit pour H par le modèle approuvé selon la source ; le prix annoncé la veille reste séparé. La fiche de la vue indique son rôle comme source pour Data Studio.
 
 ## Ordre d’exécution
 
